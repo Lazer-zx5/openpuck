@@ -2,16 +2,18 @@
 // meta-page commit arms it; the next boot applies it from RAM. See fw_update.h for the protocol and the
 // corruption-safety invariant every step here preserves.
 #include "fw_update.h"
+#include "board_config.h"
 #include "rf_journal_layout.h"
 #include "fault_diag.h"
 #include <Arduino.h>
 #include <string.h>
 
-// nRF52840 flash map (Adafruit UF2 bootloader layout): MBR 0x0-0x1000, SoftDevice to 0x26000, app region
-// 0x26000-0xED000, internal LittleFS 0xED000-0xF4000, bootloader 0xF4000+, its settings page at 0xFF000.
+// nRF52840 flash map (Adafruit UF2 bootloader layout): MBR 0x0-0x1000, SoftDevice to OPK_APP_BASE (0x26000
+// for S140 6.1.1, 0x27000 for the XIAO's S140 7.3.0), app region OPK_APP_BASE-0xED000, internal LittleFS
+// 0xED000-0xF4000, bootloader 0xF4000+, its settings page at 0xFF000.
 // We manage the TOP of the app region: the meta/commit page at 0xEC000 and the staged image right below it,
 // growing downward. Nothing outside [APP_BASE, 0xED000) is ever written except FWUP_BL_SETTINGS (see apply).
-#define FWUP_APP_BASE 0x26000UL
+#define FWUP_APP_BASE OPK_APP_BASE
 #define FWUP_APP_END 0xED000UL
 #define FWUP_META 0xEC000UL
 // internal LittleFS (cfg.bin + bonds.bin) sits between the app region and the bootloader; wiped whole by the
@@ -25,7 +27,7 @@
 // journal end (0x88000) and staging. This keeps both update source and target
 // disjoint from learned RF history.
 #define FWUP_MAX_IMG (RF_CHANNEL_JOURNAL_BASE - FWUP_APP_BASE)
-static_assert(FWUP_MAX_IMG == 0x60000UL,
+static_assert(FWUP_MAX_IMG == 0x86000UL - FWUP_APP_BASE,
 	      "RF journal layout changed the WebUSB application cap");
 static_assert(RF_CHANNEL_JOURNAL_END <=
 		      ((FWUP_META - FWUP_MAX_IMG) & ~(FWUP_PAGE - 1UL)),
@@ -36,6 +38,16 @@ static_assert(RF_CHANNEL_JOURNAL_END <=
 // drag-and-drop -- the panel warns before letting that happen. Bump the suffix only on a breaking protocol
 // change (the panel searches for this exact value). The asm reference below keeps it through --gc-sections.
 static const char FWUP_TAG[] = "OPK-FWUP-v1";
+
+// Link-base marker: the UF2 the panel sends is stripped to raw bytes, so the image itself says where it was
+// linked. fwupEnd() refuses an image linked for a different app base (a Pro Micro 0x26000 image on a XIAO
+// would run over the SoftDevice's last page and never boot). Word-aligned so the scan can step by 4.
+struct FwupBaseTag {
+	char tag[12];
+	uint32_t base;
+};
+static const FwupBaseTag FWUP_BASE_TAG
+	__attribute__((aligned(4))) = { "OPK-APPBASE", OPK_APP_BASE };
 
 #define FWUP_META_MAGIC 0x32465055UL // "UPF2"
 // Full-board-wipe arm marker, written to the meta page instead of a FwupMeta. Distinct magic + its bitwise
@@ -128,6 +140,24 @@ static bool vectorsPlausible(uint32_t imgAddr, uint32_t size)
 	       (rv & 1) && rv >= FWUP_APP_BASE && rv < FWUP_APP_END;
 }
 
+// App base an image was linked for: its FWUP_BASE_TAG, or 0x26000 for images that predate the tag (every
+// one of those was built for the S140 6.1.1 layout). Scans word-aligned; beats like crc32Flash().
+static uint32_t stagedAppBase(uint32_t imgAddr, uint32_t size)
+{
+	const uint32_t n = sizeof(FWUP_BASE_TAG.tag);
+	for (uint32_t off = 0; off + sizeof(FwupBaseTag) <= size; off += 4) {
+		if ((off & 0xFFFF) == 0)
+			faultDiagBeat();
+		const volatile char *p = (const volatile char *)(imgAddr + off);
+		uint32_t i = 0;
+		while (i < n && p[i] == FWUP_BASE_TAG.tag[i])
+			i++;
+		if (i == n)
+			return *(const volatile uint32_t *)(imgAddr + off + n);
+	}
+	return 0x26000UL;
+}
+
 // ---- staging state (transfer is strictly sequential; every ack carries s_off so the panel can resync) -----
 static bool s_active = false;
 static uint32_t s_size, s_crc, s_base, s_off, s_erased;
@@ -205,6 +235,8 @@ uint8_t fwupEnd(void)
 		return FWUP_ERR_CRC;
 	if (!vectorsPlausible(s_base, s_size))
 		return FWUP_ERR_VECTOR;
+	if (stagedAppBase(s_base, s_size) != FWUP_APP_BASE)
+		return FWUP_ERR_BOARD;
 	// COMMIT: this meta page write is the single arming action of the whole protocol
 	FwupMeta m = { FWUP_META_MAGIC, s_size, s_crc, s_base, 0 };
 	m.metaCrc = ~crc32Step(0xFFFFFFFFUL, (const uint8_t *)&m, 16);
@@ -357,6 +389,7 @@ void fwupApplyIfArmed(void)
 {
 	// materialize a reference to the capability tag so the linker's --gc-sections keeps it in the image
 	__asm volatile("" ::"r"(FWUP_TAG));
+	__asm volatile("" ::"r"(&FWUP_BASE_TAG));
 	const volatile FwupMeta *m = (const volatile FwupMeta *)FWUP_META;
 	if (m->magic != FWUP_META_MAGIC)
 		return; // erased page (0xFFFFFFFF) = nothing armed: the common path, zero boot cost

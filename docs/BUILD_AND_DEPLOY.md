@@ -188,6 +188,40 @@ build; use the physical Open DFU workflow above instead. The panel's factory
 erase (§6, filesystem-only) and the serial `ERASE-ALL` console command work
 normally.
 
+### 4b. Seeed XIAO nRF52840 / XIAO nRF52840 Sense
+
+The XIAO ships with a UF2 bootloader (Seeed 0.6.1, or Adafruit 0.8+ if
+updated) on SoftDevice **S140 7.3.0**, which ends at `0x27000` instead of
+S140 6.1.1's `0x26000`. The standard build will **not** boot on it, so use the
+XIAO target. It uses the same Adafruit core and USB flags, links at `0x27000`
+(`boards/xiao_nrf52840/nrf52840_s140_v7.ld`) and defines
+`OPK_BOARD_XIAO_NRF52840`:
+
+```bash
+make uf2-xiao            # -> build/xiao/OpenPuck.ino.uf2 (start address 0x27000)
+```
+
+Double-tap RST, then drop `build/xiao/OpenPuck.ino.uf2` on the `XIAO-SENSE`
+(or `XIAO-BOOT`) drive. Release builds ship it as
+`OpenPuck-<version>-xiao-standard.uf2`. You don't need the Seeed board package or a
+TinyUSB swap.
+
+What differs on the XIAO:
+
+- **Wake LED** is the blue channel of the RGB LED (P0.06, active low).
+- **WebUSB firmware updates** work: the updater writes from `0x27000`, and
+  every image carries its link base (`OPK-APPBASE` tag). A puck refuses an image
+  built for the other board (`FWUP_ERR_BOARD`) instead of bricking to DFU.
+  Images from before the tag count as `0x26000` builds.
+- **ColdBoot** (`-DOPK_PWR_SWITCH=1`) defaults to XIAO **D0** (P0.02); P0.17
+  is the XIAO's charger status line.
+- **PS5 auth adapter** defaults to XIAO D2=SCK, D3=MOSI, D4=MISO, D5=CS,
+  D1=INT. The Pro Micro pins are the XIAO's QSPI flash.
+
+Never flash a standard (`0x26000`) UF2 onto a XIAO. It overwrites the last
+SoftDevice page and the board boot-loops (fast red blink). Double-tap RST still
+recovers it, because the bootloader is untouched.
+
 ## 5. Upload the firmware
 
 The quickest path is `make`. The serial port is a **required argument** (find it with `arduino-cli board list`):

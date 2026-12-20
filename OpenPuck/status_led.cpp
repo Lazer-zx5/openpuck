@@ -1,11 +1,21 @@
 #include "status_led.h"
 #include <Arduino.h>
 
-#if defined(OPK_BOARD_MDBT50Q_CX_40)
+#if defined(OPK_BOARD_MDBT50Q_CX_40) || defined(OPK_BOARD_XIAO_NRF52840)
+#define WAKE_LED_RAW_GPIO 1
 #include <nrf_gpio.h>
+#endif
+
+#if defined(OPK_BOARD_MDBT50Q_CX_40)
 
 // The borrowed RX variant does not map the CX-40's active-low P0.08 LED.
 #define WAKE_LED_PIN NRF_GPIO_PIN_MAP(0, 8)
+#undef WAKE_LED_ON
+#define WAKE_LED_ON LOW
+#elif defined(OPK_BOARD_XIAO_NRF52840)
+// The Feather variant doesn't map the XIAO's RGB LED; use its blue channel (P0.06, active low) and leave
+// P1.15 / P0.15 alone -- on the XIAO P1.15 is the D10 header pad and neither pin is an LED.
+#define WAKE_LED_PIN NRF_GPIO_PIN_MAP(0, 6)
 #undef WAKE_LED_ON
 #define WAKE_LED_ON LOW
 #endif
@@ -18,7 +28,7 @@ static bool g_lit = false;
 
 static void ledWrite(int level)
 {
-#if defined(OPK_BOARD_MDBT50Q_CX_40)
+#if defined(WAKE_LED_RAW_GPIO)
 	nrf_gpio_pin_write(WAKE_LED_PIN, level);
 #else
 	digitalWrite(WAKE_LED_PIN_A, level);
@@ -28,7 +38,7 @@ static void ledWrite(int level)
 
 void ledInit()
 {
-#if defined(OPK_BOARD_MDBT50Q_CX_40)
+#if defined(WAKE_LED_RAW_GPIO)
 	nrf_gpio_cfg_output(WAKE_LED_PIN);
 #else
 	pinMode(WAKE_LED_PIN_A, OUTPUT);

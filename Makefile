@@ -62,7 +62,7 @@ UF2_OUTPUT_DIR ?= build/openpuck
 # (No auto-detect -- uploading to a guessed serial port risks writing to the wrong device. List with
 # `arduino-cli board list`.) FLASH_PORT = whatever goal isn't one of our real targets; the catch-all rule at
 # the bottom swallows it so make doesn't try to build the port path as a target.
-FLASH_PORT := $(filter-out format format-check check build build-raytac \
+FLASH_PORT := $(filter-out format format-check check build build-raytac build-xiao uf2-xiao \
 	package-raytac flash-raytac deploy-raytac provision-raytac-softdevice \
 	build-recovery reversepuck reversepuck-flash reversepuck-deploy flash deploy,$(MAKECMDGOALS))
 UPLOAD = arduino-cli upload -b $(FQBN) -p "$(FLASH_PORT)" OpenPuck
@@ -73,7 +73,7 @@ UPLOAD = arduino-cli upload -b $(FQBN) -p "$(FLASH_PORT)" OpenPuck
 RP_USB_FLAGS = -DNRF52840_XXAA {build.flags.usb} -DCFG_TUD_TASK_QUEUE_SZ=$(CFG_TUD_TASK_QUEUE_SZ) -DCFG_TUD_VENDOR_TX_BUFSIZE=$(CFG_TUD_VENDOR_TX_BUFSIZE) $(EXTRA_FLAGS)
 RP_UPLOAD = arduino-cli upload -b $(FQBN) -p "$(FLASH_PORT)" ReversePuckFirmware
 
-.PHONY: format format-check check build build-raytac uf2 package-raytac \
+.PHONY: format format-check check build build-raytac build-xiao uf2-xiao uf2 package-raytac \
 	flash-raytac deploy-raytac provision-raytac-softdevice build-recovery \
 	reversepuck reversepuck-flash reversepuck-deploy flash deploy
 
@@ -93,6 +93,25 @@ build-raytac:
 		--output-dir build/raytac \
 		--build-property "build.extra_flags=$(USB_EXTRA_FLAGS) -DOPK_BOARD_MDBT50Q_CX_40=1" \
 		--build-property "compiler.c.elf.extra_flags=$(OPENPUCK_LINK_FLAGS)" OpenPuck
+
+## Build for the Seeed XIAO nRF52840 / XIAO nRF52840 Sense on its stock UF2 bootloader (S140 7.3.0): same core
+## and flags as `build`, but linked at 0x27000 (boards/xiao_nrf52840/) with OPK_BOARD_XIAO_NRF52840 set.
+## build.sd_fwid=0x0123 (S140 7.3.0) only matters for the .zip that arduino-cli upload / adafruit-nrfutil use.
+XIAO_BUILD_PATH ?= build/cache/xiao
+XIAO_OUTPUT_DIR ?= build/xiao
+build-xiao:
+	arduino-cli compile --clean -b adafruit:nrf52:feather52840 \
+		--build-path $(XIAO_BUILD_PATH) --output-dir $(XIAO_OUTPUT_DIR) \
+		--build-property "build.extra_flags=$(USB_EXTRA_FLAGS) -DOPK_BOARD_XIAO_NRF52840=1" \
+		--build-property "build.ldscript=$(CURDIR)/boards/xiao_nrf52840/nrf52840_s140_v7.ld" \
+		--build-property "build.sd_fwid=0x0123" \
+		--build-property "compiler.c.elf.extra_flags=$(OPENPUCK_LINK_FLAGS)" OpenPuck
+
+## XIAO build + drag-and-drop .uf2 (build/xiao/OpenPuck.ino.uf2). The .hex carries the 0x27000 addresses, so
+## gen_uf2.sh needs no base override. Double-tap RST and drop it on the XIAO-SENSE drive.
+uf2-xiao:
+	$(MAKE) build-xiao EXTRA_FLAGS="$(EXTRA_FLAGS)"
+	./gen_uf2.sh $(XIAO_OUTPUT_DIR)/OpenPuck.ino.hex $(XIAO_OUTPUT_DIR)/OpenPuck.ino.uf2
 
 ## Package an existing Raytac build for its factory Nordic Open DFU bootloader.
 package-raytac:

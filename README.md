@@ -92,6 +92,8 @@ The easiest way to install is to grab a uf2 file from the GitHub releases and dr
 
 See [build instructions document](./docs/BUILD_AND_DEPLOY.md) for  details on how to flash the MCU during development.
 
+**Seeed XIAO nRF52840 / Sense:** use the `OpenPuck-<version>-xiao-standard.uf2` release asset (or `make uf2-xiao`). The standard UF2 is linked for the Pro Micro's bootloader and won't boot on a XIAO. See [§4b of the build doc](./docs/BUILD_AND_DEPLOY.md#4b-seeed-xiao-nrf52840--xiao-nrf52840-sense).
+
 # Pairing
 Both OpenPuck and the controller need to be hooked up to the same machine with a data capable USB C cable at the same time and Steam must be running. Steam should in most cases automatically pop up a menu to pair the controller. If not, you can go to Settings -> Controllers and press "Add Controller".
 

@@ -100,6 +100,9 @@ jobs:
         # a drag-and-drop .uf2 ourselves.
         run: ./gen_uf2.sh build/openpuck/OpenPuck.ino.hex build/openpuck/OpenPuck.ino.uf2
 
+      - name: Compile + UF2 (Seeed XIAO nRF52840)
+        run: make uf2-xiao
+
       - name: Compile ReversePuckFirmware
         run: |
           mkdir -p build/reversepuck build/cache/reversepuck
@@ -127,6 +130,14 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           path: build/openpuck/OpenPuck.ino.hex
+
+      - name: Upload OpenPuck XIAO UF2 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: OpenPuck-${{ steps.build_version.outputs.artifact_version }}-xiao-standard.uf2
+          retention-days: 7
+          if-no-files-found: error
+          path: build/xiao/OpenPuck.ino.uf2
 
       - name: Upload ReversePuckFirmware UF2 artifact
         uses: actions/upload-artifact@v7

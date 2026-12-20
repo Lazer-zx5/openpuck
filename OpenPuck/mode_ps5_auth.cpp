@@ -20,6 +20,25 @@ Ps5AuthController g_ps5AuthCtl;
 // MAX3421E wiring, as Feather-variant Arduino pin numbers (the build uses that variant). The defaults are
 // the contiguous D2..D5 run on a Pro Micro / nice!nano clone. The Feather's default SPI pins are avoided on
 // purpose: its MISO is P0.15, the SuperMini's user LED.
+#if defined(OPK_BOARD_XIAO_NRF52840)
+// XIAO: the Pro Micro defaults (P0.17/20/22/24) are its charge-status line and on-board QSPI flash, so use
+// the XIAO's own D2..D5 header run instead, plus D1 for INT.
+#ifndef P5_PIN_SCK
+#define P5_PIN_SCK 17 // P0.28, XIAO D2
+#endif
+#ifndef P5_PIN_MOSI
+#define P5_PIN_MOSI 20 // P0.29, XIAO D3
+#endif
+#ifndef P5_PIN_MISO
+#define P5_PIN_MISO 14 // P0.04, XIAO D4
+#endif
+#ifndef P5_PIN_CS
+#define P5_PIN_CS 15 // P0.05, XIAO D5
+#endif
+#ifndef P5_PIN_INT
+#define P5_PIN_INT 19 // P0.03, XIAO D1
+#endif
+#endif
 #ifndef P5_PIN_SCK
 #define P5_PIN_SCK 29 // P0.17, Pro Micro D2
 #endif
