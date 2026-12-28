@@ -75,18 +75,29 @@ RP_UPLOAD = arduino-cli upload -b $(FQBN) -p "$(FLASH_PORT)" ReversePuckFirmware
 
 .PHONY: format format-check check build build-raytac build-xiao uf2-xiao uf2 package-raytac \
 	flash-raytac deploy-raytac provision-raytac-softdevice build-recovery \
-	reversepuck reversepuck-flash reversepuck-deploy flash deploy
+	reversepuck reversepuck-flash reversepuck-deploy flash deploy version-stamp
 
-## Compile the firmware with the required USB flags baked in. Override CFG_TUD_HID / CFG_TUD_TASK_QUEUE_SZ /
+## Refresh OpenPuck/git_version.h when its hash no longer matches HEAD (or it is missing),
+## so local compiles cannot silently bake in a stale provenance stamp. Guarded, never
+## unconditional: CI generates the header once with OPK_BUILD_VERSION set and that env is
+## absent during make -- an unguarded re-run would strip the release version from every
+## artifact after it. Hash-only compare on purpose: CI trees can gain untracked build dirs
+## between the gen step and make, where a dirty-flag compare would trip and re-run it.
+version-stamp:
+	@hdr=OpenPuck/git_version.h; \
+	head=$$(git rev-parse --short=8 HEAD 2>/dev/null || echo unknown); \
+	hhash=$$(sed -n 's/^#define OPK_GIT_HASH "\([^"]*\)"$$/\1/p' "$$hdr" 2>/dev/null); \
+	[ "$$hhash" = "$$head" ] || ./gen_version.sh
+
+## Compile the firmware with the required USB flags baked in. Override CFG_TUD_HID /
 ## EXTRA_FLAGS / FQBN as make variables if needed.
-build:
+build: version-stamp
 	arduino-cli compile -b $(FQBN) $(_PATH_FLAGS) --build-property "build.extra_flags=$(USB_EXTRA_FLAGS)" --build-property "compiler.c.elf.extra_flags=$(OPENPUCK_LINK_FLAGS)" OpenPuck
 
 ## Build for the Raytac MDBT50Q-CX-40 without replacing its Open DFU bootloader.
-## Like `build`, this does NOT run gen_version.sh -- run it yourself first if you want version provenance
-## baked in. (It must not run here: CI generates git_version.h once with OPK_BUILD_VERSION set, and a
-## regeneration mid-workflow would strip the release version out of every build that follows.)
-build-raytac:
+## Provenance rides in through `version-stamp` -- see its comment for why the refresh
+## is guarded instead of unconditional.
+build-raytac: version-stamp
 	mkdir -p build/raytac build/cache/raytac
 	arduino-cli compile --clean -b adafruit:nrf52:mdbt50qrx \
 		--build-path build/cache/raytac \
@@ -99,7 +110,7 @@ build-raytac:
 ## build.sd_fwid=0x0123 (S140 7.3.0) only matters for the .zip that arduino-cli upload / adafruit-nrfutil use.
 XIAO_BUILD_PATH ?= build/cache/xiao
 XIAO_OUTPUT_DIR ?= build/xiao
-build-xiao:
+build-xiao: version-stamp
 	arduino-cli compile --clean -b adafruit:nrf52:feather52840 \
 		--build-path $(XIAO_BUILD_PATH) --output-dir $(XIAO_OUTPUT_DIR) \
 		--build-property "build.extra_flags=$(USB_EXTRA_FLAGS) -DOPK_BOARD_XIAO_NRF52840=1" \
